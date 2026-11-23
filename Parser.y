@@ -2,13 +2,9 @@
 module Parser where
 import Token
 import AST
-import qualified Lex as L
 }
 
-%name calcExpr Expr
-%name calcRExpr RExpr
-%name calcLExpr LExpr
-%name calcPrograma Programa
+%name parser Programa
 
 %tokentype { Token }
 %error { parseError }
@@ -71,7 +67,8 @@ Term  : Term  '*' Factor    {Mul $1 $3}
 Factor : IntNum             {Const (CInt $1)}
        | DoubleNum          {Const (CDouble $1)}
        | Id                 {IdVar $1}
-	     | '-' Factor         {Neg $2}
+       | ChamadaFuncao      {Chamada (fst $1) (snd $1)}
+       | '-' Factor         {Neg $2}
        | '(' Expr ')'       {$2}
 
 RExpr  : Expr '==' Expr     {Req $1 $3}
@@ -89,19 +86,16 @@ LFactor : Not LFactor       {Not $2}
         | '(' LExpr ')'     {$2}
         | RExpr             {Rel $1}
 
-
-
-
 Programa : ListaFuncoes BlocoPrincipal {Prog (map fst $1) (map snd $1) (fst $2) (snd $2)}
          | BlocoPrincipal              {Prog [] [] (fst $1) (snd $1)}
 
 ListaFuncoes : ListaFuncoes Funcao {$1 ++ [$2]}
-             | Funcao {[$1]}
+             | Funcao              {[$1]}
 
-Funcao : TipoRet Id '(' ParamFormais ')' BlocoPrincipal {($2 :->: ($4, $1), ($2, $4 ++ fst $6, snd $6))}
+Funcao : TipoRet Id '(' ParamFormais ')' BlocoPrincipal {($2 :->: ($4, $1), ($2, fst $6, snd $6))}
        | TipoRet Id '(' ')' BlocoPrincipal              {($2 :->: ([], $1), ($2, fst $5, snd $5))}
 
-TipoRet : Tipo {$1}
+TipoRet : Tipo     {$1}
         | VoidType {TVoid}
 
 ParamFormais : ParamFormais ',' ParamFormal {$1 ++ [snd $3 :#: (fst $3, length $1)]}
@@ -112,7 +106,7 @@ ParamFormal : Tipo Id {($1, $2)}
 BlocoPrincipal : '{' Declaracoes ListaCmd '}' {($2, $3)}
                | '{' ListaCmd '}'             {([], $2)}
 
-Declaracoes : Declaracoes Declaracao {$1 ++ $2} -- Declaracao já é uma lista
+Declaracoes : Declaracoes Declaracao {$1 ++ $2}
             | Declaracao             {$1} 
 
 Declaracao :: {[Var]}
@@ -143,9 +137,8 @@ CmdAtrib : Id '=' Expr ';'      {Atrib $1 $3}
 
 CmdLeitura : Read '(' Id ')' ';' {Leitura $3}
 
-CmdEscrita : Print '(' Expr ')' ';' {Imp $3}
+CmdEscrita : Print '(' Expr ')' ';'      {Imp $3}
            | Print '(' StringLit ')' ';' {Imp (Lit $3)}
-
 
 Retorno : Return Expr ';'      {Ret (Just $2)}
         | Return StringLit ';' {Ret (Just (Lit $2))}
@@ -168,11 +161,5 @@ ListaCmd : ListaCmd Comando {$1 ++ [$2]}
          | Comando          {[$1]}
 {
 parseError :: [Token] -> a
-parseError s = error ("Parse error:" ++ show s)
-
-main = do putStr "Expressão:"
-          s <- getContents
-          let a = calcPrograma (L.alexScanTokens s)
-          print a
-          -- print (eval [] a)
+parseError s = error ("Parse error: " ++ show s)
 }
