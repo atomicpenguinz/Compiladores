@@ -13,8 +13,6 @@ data Env = Env
   , envRet   :: Tipo      -- tipo de retorno da funcao atual
   }
 
--- TVoid e usado internamente como "tipo invalido": o erro ja foi
--- emitido na origem, entao nao se emitem erros em cascata.
 type TExpr = (Tipo, Expr)
 
 ctx :: Env -> String
