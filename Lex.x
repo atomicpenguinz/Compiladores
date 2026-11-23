@@ -8,15 +8,16 @@ import Token
 
 $digit = [0-9]
 $alpha = [a-zA-Z]
-$alphanum = [a-zA-Z0-9]
+$alphanum = [a-zA-Z0-9_]
 
 @double = $digit+(\.$digit+)
 @int = $digit+
-@id = $alpha+($alphanum+)?
+@id = $alpha $alphanum*
 
 tokens :-
 
 <0> $white+ ;
+<0> "//".* ;
 <0> @double {\s -> DOUBLE (read s) }
 <0> @int {\s -> INT (read s) }
 
@@ -44,7 +45,6 @@ tokens :-
 <0> "string"    { \s -> STRING_T }       
 <0> "void"      { \s -> VOID }    
 
-
 <0> ","         { \s -> COMMA } 
 <0> ";"         { \s -> SEMICOLON } 
 <0> "{"         { \s -> LBRACE } 
@@ -63,5 +63,4 @@ tokens :-
 <0> @id {\s -> ID s}
 <0> \"[^\"]*\" { \s -> LSTRING (init (tail s))}
 {
-	
 }
