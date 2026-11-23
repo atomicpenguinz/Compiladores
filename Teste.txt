@@ -1,0 +1,18 @@
+double media(int a, double b) {
+    return (a + b) / 2;
+}
+
+{
+    int x;
+    double y;
+    string s;
+
+    x = 10;
+    y = media(x, 5);   // promove x e 5 de int para double sem advertencia
+    x = y;             // converte double para int e emite Advertencia
+    s = "ok";
+
+    if (s == "ok" && x > 0) {
+        print(y);
+    }
+}
