@@ -66,6 +66,7 @@ Term  : Term  '*' Factor    {Mul $1 $3}
 
 Factor : IntNum             {Const (CInt $1)}
        | DoubleNum          {Const (CDouble $1)}
+       | StringLit          {Lit $1}
        | Id                 {IdVar $1}
        | ChamadaFuncao      {Chamada (fst $1) (snd $1)}
        | '-' Factor         {Neg $2}
@@ -133,15 +134,12 @@ CmdSe : If '(' LExpr ')' Bloco            {If $3 $5 []}
 CmdEnquanto : While '(' LExpr ')' Bloco {While $3 $5}
 
 CmdAtrib : Id '=' Expr ';'      {Atrib $1 $3}
-         | Id '=' StringLit ';' {Atrib $1 (Lit $3)}
 
 CmdLeitura : Read '(' Id ')' ';' {Leitura $3}
 
 CmdEscrita : Print '(' Expr ')' ';'      {Imp $3}
-           | Print '(' StringLit ')' ';' {Imp (Lit $3)}
 
 Retorno : Return Expr ';'      {Ret (Just $2)}
-        | Return StringLit ';' {Ret (Just (Lit $2))}
         | Return ';'           {Ret Nothing}
 
 ChamadaProc : ChamadaFuncao ';' {Proc (fst $1) (snd $1)}
@@ -153,7 +151,6 @@ ParamReais : ParamReais ',' ParamReal {$1 ++ [$3]}
            | ParamReal                {[$1]}
 
 ParamReal : Expr      {$1}
-          | StringLit {Lit $1}
 
 Bloco : '{' ListaCmd '}' {$2}
 
