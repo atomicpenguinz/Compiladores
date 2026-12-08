@@ -20,6 +20,18 @@ genCab nome = return (".class public "
                        ++ nome ++ 
                       "\n.super java/lang/Object\n\n" ++
                       ".field private static entrada Ljava/util/Scanner;\n\n" ++
+
+                      ".method static <clinit>()V\n" ++
+                       "\t.limit stack 3\n" ++
+                       "\t.limit locals 0\n\n" ++
+                       "\tnew java/util/Scanner\n" ++
+                       "\tdup\n" ++
+                       "\tgetstatic java/lang/System/in Ljava/io/InputStream;\n" ++
+                       "\tinvokespecial java/util/Scanner/<init>(Ljava/io/InputStream;)V\n" ++
+                       "\tputstatic " ++ nome ++ "/entrada Ljava/util/Scanner;\n" ++
+                       "\treturn\n" ++
+                       ".end method\n\n" ++
+
                       ".method public <init>()V\n" ++
                       "\t.limit stack 1\n" ++
                       "\t.limit locals 1\n" ++
