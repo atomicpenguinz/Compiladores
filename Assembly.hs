@@ -1,7 +1,10 @@
+{-# LANGUAGE BlockArguments #-}
+{- HLINT ignore "Use evalState" -}
 module Assembly where
 
 import Control.Monad.State
 import AST
+import Alocacao
 
 novoLabel :: State Int String 
 novoLabel =
@@ -13,7 +16,9 @@ novoLabel =
 
 genCab nome = return (".class public "
                        ++ nome ++ 
-                      "\n.super java/lang/Object\n\n.method public <init>()V\n\taload_0\n\tinvokenonvirtual java/lang/Object/<init>()V\n\treturn\n.end method\n\n")
+                      "\n.super java/lang/Object\n\n.method public <init>()V\n\taload_0\n\tinvokenonvirtual java/lang/Object/<init>()V\n\treturn\n.end method\n\n"
+                      ++
+                      ".field private static entrada Ljava/util/Scanner;")
 
 genMainCab s l = return (".method public static main([Ljava/lang/String;)V" ++
                          "\n\t.limit stack " ++ show s ++
@@ -79,14 +84,14 @@ genExprR c tab fun v f (Rge e1 e2) =
   do {
     (t1, e1') <- genExpr c tab fun e1;
     (t2, e2') <- genExpr c tab fun e2;
-    return (e1' ++ e2' ++ genRel t1 t2 v "ge" ++ "\tgoto" ++ f ++ "\n")
+    return (e1' ++ e2' ++ genRel t1 t2 v "ge" ++ "\tgoto " ++ f ++ "\n")
   } 
 
 genExprR c tab fun v f (Rlt e1 e2) =
   do {
     (t1, e1') <- genExpr c tab fun e1;
     (t2, e2') <- genExpr c tab fun e2;
-    return (e1' ++ e2' ++ genRel t1 t2 v "lt" ++ "\tgoto" ++ f ++ "\n")
+    return (e1' ++ e2' ++ genRel t1 t2 v "lt" ++ "\tgoto " ++ f ++ "\n")
   } 
 
 --
@@ -105,6 +110,7 @@ genRel t1 t2 _ _ =
 
 --
 
+-- gera código para criação de constantes
 genInt :: Int -> String
 genInt i
     | i == -1 = "\ticonst_m1\n"
@@ -116,6 +122,7 @@ genDouble :: Double -> String
 genDouble d = "\t" ++ "ldc2_w " ++ show d ++ "\n"
 -- 
 
+-- gera código para operadores (iadd, dsub...)
 genOp :: Tipo -> String -> String
 genOp TInt op =
   "\t" ++ "i" ++ op ++ "\n"
@@ -127,28 +134,119 @@ genOp t _ =
   error ("operacao aritmetica invalida para " ++ show t)
 -- 
 
+-- gera codigo para carregar variaveis da pilha
+genLoad :: Tipo -> Int -> String
+genLoad TInt pos =
+  "\t" ++ "iload " ++ show pos ++ "\n"
+
+genLoad TDouble pos =
+  "\t" ++ "dload " ++ show pos ++ "\n"
+
+genLoad TString pos =
+  "\t" ++ "aload " ++ show pos ++ "\n"
+
+genLoad TVoid _ =
+  error "nao eh possivel carregar variavel de tipo void"
+
+
 genExpr :: Id -> [Var] -> [Funcao] -> Expr -> State Int (Tipo, String)
+
+-- 
 genExpr c tab fun (Const (CInt i)) = return (TInt, genInt i)
 genExpr c tab fun (Const (CDouble d)) = return (TDouble, genDouble d)
+
 genExpr c tab fun (Add e1 e2) =
-  genExprAux c tab fun e1 e2 "add"
+  genExprBinAux c tab fun e1 e2 "add"
 
 genExpr c tab fun (Sub e1 e2) =
-  genExprAux c tab fun e1 e2 "sub"
+  genExprBinAux c tab fun e1 e2 "sub"
 
 genExpr c tab fun (Mul e1 e2) =
-    genExprAux c tab fun e1 e2 "mul"
+    genExprBinAux c tab fun e1 e2 "mul"
 
 genExpr c tab fun (Div e1 e2) =
-    genExprAux c tab fun e1 e2 "div"
+    genExprBinAux c tab fun e1 e2 "div"
 
-genExprAux :: Id -> [Var] -> [Funcao] -> Expr -> Expr -> String -> State Int (Tipo, String)
-genExprAux c tab fun e1 e2 op =
+genExprBinAux :: Id -> [Var] -> [Funcao] -> Expr -> Expr -> String -> State Int (Tipo, String)
+genExprBinAux c tab fun e1 e2 op =
   do {
    (t1, e1') <- genExpr c tab fun e1;
    (t2, e2') <- genExpr c tab fun e2;
    return (t1, e1' ++ e2' ++ genOp t1 op)
 
+  }
+
+genExpr c tab fun (Neg e) =
+  do {
+    (tipo, e') <- genExpr c tab fun e;
+    return (tipo, e' ++ genOp tipo "neg")
+  }
+
+buscaVar :: Id -> [Var] -> Maybe (Tipo, Int) 
+buscaVar _ [] = Nothing
+buscaVar busca ((nome :#: (tipo, pos)) : vars)
+  | busca == nome = Just (tipo, pos)
+  | otherwise = buscaVar busca vars
+
+genExpr c tab fun (IdVar nome) =
+  case buscaVar nome tab of
+    Just (tipo, pos) ->
+      return (tipo, genLoad tipo pos)
+    Nothing ->
+      error ("Variavel nao encontrada: " ++ nome)
+
+buscaFuncao :: Id -> [Funcao] -> Maybe ([Var], Tipo)
+buscaFuncao _ [] = Nothing
+buscaFuncao busca ((nome :->: (params, tipoRetorno)) : fs)
+  | busca == nome = Just (params, tipoRetorno)
+  | otherwise = buscaFuncao busca fs
+
+tipoVar :: Var -> Tipo
+tipoVar (nome :#: (tipo, pos)) = tipo
+
+tipoJVM :: Tipo -> String
+tipoJVM TInt = "I"
+tipoJVM TDouble = "D"
+tipoJVM TString = "Ljava/lang/String;"
+tipoJVM TVoid = "V"
+
+tipoVarJVM :: Var -> String
+tipoVarJVM var = tipoJVM (tipoVar var)
+
+genExpr c tab fun (Chamada nome args) =
+  case buscaFuncao nome fun of
+    Just (params, retorno) ->
+      do {
+        args' <- mapM (genExpr c tab fun) args; -- args = [(Tipo, String (código))]
+        let {
+            tiposParams = concatMap tipoVarJVM params;
+            tipoRetorno = tipoJVM retorno;
+            codigoArgs = concatMap snd args'; -- pega o codigo jvm dos args
+            };
+        return (retorno,
+                codigoArgs ++
+                "\t" ++ "invokestatic " ++ c ++ "/" ++ nome ++
+                "(" ++ tiposParams ++ ")" ++ tipoRetorno ++ "\n");
+      }
+    Nothing ->
+      error ("Funcao nao encontrada: " ++ nome)
+
+genExpr c tab fun (Lit s) =
+  return (TString, "\t" ++ "ldc " ++ show s ++ "\n")
+
+genExpr c tab fun (IntDouble e) =
+  do {
+    (tipo, codigo) <- genExpr c tab fun e
+    if tipo == TInt 
+      then return (TDouble, codigo ++ "\t" ++ "i2d" ++ "\n")
+      else error "tentando usar IntDouble em algo que nao eh int"
+  }
+genExpr c tab fun (DoubleInt e) =
+  do {
+    (tipo, codigo) <- genExpr c tab fun e
+    if tipo == TDouble 
+      then return (TInt, codigo ++ "\t" ++ "d2i" ++ "\n")
+      else error "tentando usar DoubleInt algo que nao eh double"
   }
 
 genCmd :: Id -> [Var] -> [Funcao] -> Comando -> State Int String
@@ -162,6 +260,99 @@ genCmd c tab fun (While e b) =
    return (li ++ ":\n" ++ e' ++ lv ++ ":\n" ++ b' ++ "\tgoto " ++ li ++ "\n" ++ lf ++ ":\n")
   }
 
+genCmd c tab fun (If e b1 b2) =
+  do {
+    lv <- novoLabel;
+    lf <- novoLabel;
+    lend <- novoLabel;
+    e' <- genExprL c tab fun lv lf e;
+    b1' <- genBloco c tab fun b1;
+    b2' <- genBloco c tab fun b2;
+    return (e' ++ lv ++ ":\n" ++ b1' ++ "\tgoto " ++ lend ++ "\n" ++ lf ++ ":\n" ++ b2' ++ lend ++ ":\n");
+  }
+
+genStore :: Tipo -> Int -> String
+genStore TInt pos = "\t" ++ "istore " ++ show pos ++ "\n"
+genStore TDouble pos = "\t" ++ "dstore " ++ show pos ++ "\n"
+genStore TString pos = "\t" ++ "astore " ++ show pos ++ "\n"
+genStore TVoid _ = error "nao eh possivel armazenar algo do tipo void"
+
+genCmd c tab fun (Atrib nome e) =
+  case buscaVar nome tab of
+    Just (tipo, pos) ->
+      do {
+        (tipoExpr, e') <- genExpr c tab fun e;
+        if tipo == tipoExpr
+          then return (e' ++ genStore tipo pos)
+          else error ("tipo incorreto na atribuicao de " ++ nome)
+      }
+    Nothing ->
+      error ("Variavel nao encontrada: " ++ nome)
+
+genCmd c tab fun (Leitura nome) =
+  case buscaVar nome tab of
+    Just (TInt, pos) ->
+      return ("\tgetstatic " ++ c ++ "/entrada Ljava/util/Scanner;\n" ++
+              "\tinvokevirtual java/util/Scanner/nextInt()I\n" ++
+              "\tistore " ++ show pos ++ "\n")
+
+    Just (TDouble, pos) ->
+      return ("\tgetstatic " ++ c ++ "/entrada Ljava/util/Scanner;\n" ++
+              "\tinvokevirtual java/util/Scanner/nextDouble()D\n" ++
+              "\tdstore " ++ show pos ++ "\n")
+
+    Just (TString, pos) ->
+      return ("\tgetstatic " ++ c ++ "/entrada Ljava/util/Scanner;\n" ++
+              "\tinvokevirtual java/util/Scanner/next()Ljava/lang/String;\n" ++
+              "\tastore " ++ show pos ++ "\n")
+
+    Just (TVoid, _) ->
+      error "Nao eh possivel ler uma variavel void"
+
+    Nothing ->
+      error ("Variavel nao encontrada: " ++ nome)
+
+genCmd c tab fun (Imp e) =
+  do {
+    (tipo, e') <- genExpr c tab fun e;
+    let { descritor = case tipo of
+                      TInt -> "(I)V"
+                      TDouble -> "(D)V"
+                      TString -> "(Ljava/lang/String;)V"
+                      TVoid -> error "nao eh possivel imprimir void";
+        };
+    return ("\tgetstatic java/lang/System/out Ljava/io/PrintStream;\n" ++
+            e' ++
+          "\tinvokevirtual java/io/PrintStream/println" ++ descritor ++ "\n")
+
+  }
+
+genCmd c tab fun (Ret Nothing) = return "\t" ++ "return" ++ "\n"
+genCmd c tab fun (Ret (Just e)) =
+  do {
+    (tipo, e') <- genExpr c tab fun e;
+    let { codigo = case tipo of
+                  TInt -> "ireturn"
+                  TDouble -> "dreturn"
+                  TString -> "areturn"
+                  TVoid  -> error "retorno void deve ser feito sem parametros"
+        };
+    return (e' ++ "\t" ++ codigo ++ "\n")
+  }
+
+genInvocacao :: Id -> [Var] -> [Funcao] -> Id -> [Expr] -> State Int (Tipo, String)
+
+descartarRetorno :: Tipo -> String
+descartarRetorno TVoid   = ""
+descartarRetorno TDouble = "\tpop2\n"
+descartarRetorno _       = "\tpop\n"
+
+genCmd c tab fun (Proc nome args) =
+  do {
+    (tipo, codigo) <- genExpr c tab fun (Chamada nome args);
+    return (codigo ++ descartarRetorno tipo)
+  }  
+
 
 genBloco :: Id -> [Var] -> [Funcao] -> Bloco -> State Int String
 genBloco _ _ _ [] = return ""
@@ -172,7 +363,17 @@ genBloco c tab fun (cmd:cmds) =
     return (cmd' ++ cmds')
   }
   
-gerar :: 
 gerar nome p = fst $ runState (genProg nome p) 0
 
-genProg
+limiteVariaveisLocais vars =
+  maximum (0 : [pos + tamanhoSlot tipo | (_ :#: (tipo, pos)) <- vars])
+
+genFunc :: Id -> [Funcao] -> Funcao -> (Id, [Var], Bloco) -> State Int String
+genFunc c fun (nome :->: (params, retorno)) (nomeCorpo, locais, bloco)
+  | nome /= nomeCorpo =
+      error ("assinatura e corpo estao diferentes: " ++ nome ++ "e " ++ nomeCorpo) 
+  | otherwise =
+    do {
+      codigo <-
+    }
+ 
