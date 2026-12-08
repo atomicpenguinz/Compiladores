@@ -30,5 +30,6 @@ main = do
           astAlocado = alocarSlots ast'
           codigo = gerar nomeClasse astAlocado
 
+      print ast'
       writeFile (nomeClasse ++ ".j") codigo
-      putStrLn ("Codigo Jasmin gerado: " ++ nomeClasse ++ ".j")
+      putStrLn ("\nCodigo Jasmin gerado: " ++ nomeClasse ++ ".j")
