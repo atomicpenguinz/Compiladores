@@ -1,4 +1,5 @@
 {-# LANGUAGE BlockArguments #-}
+{- HLINT ignore "Use uncurry" -}
 {- HLINT ignore "Use evalState" -}
 module Assembly where
 
@@ -6,6 +7,7 @@ import Control.Monad.State
 import AST
 import Alocacao
 
+stackLimit = 10
 novoLabel :: State Int String 
 novoLabel =
   do {
@@ -16,13 +18,19 @@ novoLabel =
 
 genCab nome = return (".class public "
                        ++ nome ++ 
-                      "\n.super java/lang/Object\n\n.method public <init>()V\n\taload_0\n\tinvokenonvirtual java/lang/Object/<init>()V\n\treturn\n.end method\n\n"
-                      ++
-                      ".field private static entrada Ljava/util/Scanner;")
+                      "\n.super java/lang/Object\n\n" ++
+                      ".field private static entrada Ljava/util/Scanner;\n\n" ++
+                      ".method public <init>()V\n" ++
+                      "\t.limit stack 1\n" ++
+                      "\t.limit locals 1\n" ++
+                      "\taload_0\n" ++
+                      "\tinvokespecial java/lang/Object/<init>()V\n" ++
+                      "\treturn\n" ++
+                      ".end method\n\n")
 
-genMainCab s l = return (".method public static main([Ljava/lang/String;)V" ++
-                         "\n\t.limit stack " ++ show s ++
-                         "\n\t.limit locals " ++ show l ++ "\n\n")
+genMainCab stack locals = return (".method public static main([Ljava/lang/String;)V" ++
+                         "\n\t.limit stack " ++ show stack ++
+                         "\n\t.limit locals 1" ++ show locals ++ "\n\n")
 
 -- v = destino para verdadeiro, f = destino para falso (labels)
 genExprL :: Id -> [Var] -> [Funcao] -> String -> String -> ExprL -> State Int String
@@ -152,21 +160,6 @@ genLoad TVoid _ =
 genExpr :: Id -> [Var] -> [Funcao] -> Expr -> State Int (Tipo, String)
 
 -- 
-genExpr c tab fun (Const (CInt i)) = return (TInt, genInt i)
-genExpr c tab fun (Const (CDouble d)) = return (TDouble, genDouble d)
-
-genExpr c tab fun (Add e1 e2) =
-  genExprBinAux c tab fun e1 e2 "add"
-
-genExpr c tab fun (Sub e1 e2) =
-  genExprBinAux c tab fun e1 e2 "sub"
-
-genExpr c tab fun (Mul e1 e2) =
-    genExprBinAux c tab fun e1 e2 "mul"
-
-genExpr c tab fun (Div e1 e2) =
-    genExprBinAux c tab fun e1 e2 "div"
-
 genExprBinAux :: Id -> [Var] -> [Funcao] -> Expr -> Expr -> String -> State Int (Tipo, String)
 genExprBinAux c tab fun e1 e2 op =
   do {
@@ -176,24 +169,11 @@ genExprBinAux c tab fun e1 e2 op =
 
   }
 
-genExpr c tab fun (Neg e) =
-  do {
-    (tipo, e') <- genExpr c tab fun e;
-    return (tipo, e' ++ genOp tipo "neg")
-  }
-
 buscaVar :: Id -> [Var] -> Maybe (Tipo, Int) 
 buscaVar _ [] = Nothing
 buscaVar busca ((nome :#: (tipo, pos)) : vars)
   | busca == nome = Just (tipo, pos)
   | otherwise = buscaVar busca vars
-
-genExpr c tab fun (IdVar nome) =
-  case buscaVar nome tab of
-    Just (tipo, pos) ->
-      return (tipo, genLoad tipo pos)
-    Nothing ->
-      error ("Variavel nao encontrada: " ++ nome)
 
 buscaFuncao :: Id -> [Funcao] -> Maybe ([Var], Tipo)
 buscaFuncao _ [] = Nothing
@@ -212,6 +192,34 @@ tipoJVM TVoid = "V"
 
 tipoVarJVM :: Var -> String
 tipoVarJVM var = tipoJVM (tipoVar var)
+
+genExpr c tab fun (Const (CInt i)) = return (TInt, genInt i)
+genExpr c tab fun (Const (CDouble d)) = return (TDouble, genDouble d)
+
+genExpr c tab fun (Add e1 e2) =
+  genExprBinAux c tab fun e1 e2 "add"
+
+genExpr c tab fun (Sub e1 e2) =
+  genExprBinAux c tab fun e1 e2 "sub"
+
+genExpr c tab fun (Mul e1 e2) =
+    genExprBinAux c tab fun e1 e2 "mul"
+
+genExpr c tab fun (Div e1 e2) =
+    genExprBinAux c tab fun e1 e2 "div"
+
+genExpr c tab fun (Neg e) =
+  do {
+    (tipo, e') <- genExpr c tab fun e;
+    return (tipo, e' ++ genOp tipo "neg")
+  }
+
+genExpr c tab fun (IdVar nome) =
+  case buscaVar nome tab of
+    Just (tipo, pos) ->
+      return (tipo, genLoad tipo pos)
+    Nothing ->
+      error ("Variavel nao encontrada: " ++ nome)
 
 genExpr c tab fun (Chamada nome args) =
   case buscaFuncao nome fun of
@@ -236,18 +244,30 @@ genExpr c tab fun (Lit s) =
 
 genExpr c tab fun (IntDouble e) =
   do {
-    (tipo, codigo) <- genExpr c tab fun e
+    (tipo, codigo) <- genExpr c tab fun e;
     if tipo == TInt 
       then return (TDouble, codigo ++ "\t" ++ "i2d" ++ "\n")
       else error "tentando usar IntDouble em algo que nao eh int"
   }
 genExpr c tab fun (DoubleInt e) =
   do {
-    (tipo, codigo) <- genExpr c tab fun e
+    (tipo, codigo) <- genExpr c tab fun e;
     if tipo == TDouble 
       then return (TInt, codigo ++ "\t" ++ "d2i" ++ "\n")
       else error "tentando usar DoubleInt algo que nao eh double"
   }
+
+--
+genStore :: Tipo -> Int -> String
+genStore TInt pos = "\t" ++ "istore " ++ show pos ++ "\n"
+genStore TDouble pos = "\t" ++ "dstore " ++ show pos ++ "\n"
+genStore TString pos = "\t" ++ "astore " ++ show pos ++ "\n"
+genStore TVoid _ = error "nao eh possivel armazenar algo do tipo void"
+
+descartarRetorno :: Tipo -> String
+descartarRetorno TVoid   = ""
+descartarRetorno TDouble = "\tpop2\n"
+descartarRetorno _       = "\tpop\n"
 
 genCmd :: Id -> [Var] -> [Funcao] -> Comando -> State Int String
 genCmd c tab fun (While e b) =
@@ -270,12 +290,6 @@ genCmd c tab fun (If e b1 b2) =
     b2' <- genBloco c tab fun b2;
     return (e' ++ lv ++ ":\n" ++ b1' ++ "\tgoto " ++ lend ++ "\n" ++ lf ++ ":\n" ++ b2' ++ lend ++ ":\n");
   }
-
-genStore :: Tipo -> Int -> String
-genStore TInt pos = "\t" ++ "istore " ++ show pos ++ "\n"
-genStore TDouble pos = "\t" ++ "dstore " ++ show pos ++ "\n"
-genStore TString pos = "\t" ++ "astore " ++ show pos ++ "\n"
-genStore TVoid _ = error "nao eh possivel armazenar algo do tipo void"
 
 genCmd c tab fun (Atrib nome e) =
   case buscaVar nome tab of
@@ -327,7 +341,7 @@ genCmd c tab fun (Imp e) =
 
   }
 
-genCmd c tab fun (Ret Nothing) = return "\t" ++ "return" ++ "\n"
+genCmd c tab fun (Ret Nothing) = return ("\t" ++ "return" ++ "\n")
 genCmd c tab fun (Ret (Just e)) =
   do {
     (tipo, e') <- genExpr c tab fun e;
@@ -339,13 +353,6 @@ genCmd c tab fun (Ret (Just e)) =
         };
     return (e' ++ "\t" ++ codigo ++ "\n")
   }
-
-genInvocacao :: Id -> [Var] -> [Funcao] -> Id -> [Expr] -> State Int (Tipo, String)
-
-descartarRetorno :: Tipo -> String
-descartarRetorno TVoid   = ""
-descartarRetorno TDouble = "\tpop2\n"
-descartarRetorno _       = "\tpop\n"
 
 genCmd c tab fun (Proc nome args) =
   do {
@@ -363,8 +370,6 @@ genBloco c tab fun (cmd:cmds) =
     return (cmd' ++ cmds')
   }
   
-gerar nome p = fst $ runState (genProg nome p) 0
-
 limiteVariaveisLocais vars =
   maximum (0 : [pos + tamanhoSlot tipo | (_ :#: (tipo, pos)) <- vars])
 
@@ -373,7 +378,46 @@ genFunc c fun (nome :->: (params, retorno)) (nomeCorpo, locais, bloco)
   | nome /= nomeCorpo =
       error ("assinatura e corpo estao diferentes: " ++ nome ++ "e " ++ nomeCorpo) 
   | otherwise =
+    let {
+      tab = params ++ locais;
+      codRetorno = if retorno == TVoid then "\treturn\n" else "";
+    }
+    in
     do {
-      codigo <-
+      codigo <- genBloco c tab fun bloco;
+      return (".method public static " ++
+              nome ++
+              "(" ++
+              concatMap tipoVarJVM params ++
+              ")" ++
+              tipoJVM retorno ++ "\n" ++
+
+              "\t.limit stack " ++ show stackLimit ++ "\n" ++
+              "\t.limit locals " ++
+              show (limiteVariaveisLocais tab) ++ "\n\n" ++
+
+              codigo ++
+              codRetorno ++
+              ".end method\n\n")
     }
  
+genMain :: Id -> [Var] -> [Funcao] -> Bloco -> State Int String
+genMain c tab fun bloco =
+  do {
+    cab <- genMainCab stackLimit (limiteVariaveisLocais tab);
+    codigo <- genBloco c tab fun bloco;
+    return (cab ++ codigo ++ "\t" ++ "return\n" ++ ".end method\n\n")
+  }
+
+gerar :: Id -> Programa -> String
+gerar nome p = fst $ runState (genProg nome p) 0
+
+genProg :: Id -> Programa -> State Int String
+genProg c (Prog fs corpos vars bloco) =
+  do {
+    cab <- genCab c;
+    funcoes <- mapM (\(f, corpo) -> genFunc c fs f corpo) (zip fs corpos);
+    main <- genMain c vars fs bloco;
+    return (cab ++ concat funcoes ++ main)
+  }
+
